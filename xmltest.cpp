@@ -2753,6 +2753,51 @@ int main( int argc, const char ** argv )
 		         v != nullptr && v[0] == '&' );
 	}
 
+	// ---------- Security: unsigned conversions reject a sign ----------
+	{
+		// "%u" and "%llu" convert as if by strtoul/strtoull, which negate out of
+		// range instead of failing, so a negative value in the document used to be
+		// reported as a successful conversion to the type's maximum. A caller that
+		// reads a size or a count out of an attribute got 4294967295 (or the 64-bit
+		// equivalent) from text that is not an unsigned value at all.
+		XMLDocument doc;
+		doc.Parse( "<t u='-1' u64='-1'><neg>-1</neg></t>" );
+		XMLTest( "Negative unsigned: no parse error", false, doc.Error() );
+
+		const XMLElement* t = doc.FirstChildElement();
+		unsigned u = 0;
+		XMLTest( "Negative unsigned attribute: wrong type", XML_WRONG_ATTRIBUTE_TYPE,
+		         t->QueryUnsignedAttribute( "u", &u ) );
+		XMLTest( "Negative unsigned attribute: default returned",
+		         static_cast<unsigned>(7), t->UnsignedAttribute( "u", 7 ) );
+
+		uint64_t u64 = 0;
+		XMLTest( "Negative unsigned64 attribute: wrong type", XML_WRONG_ATTRIBUTE_TYPE,
+		         t->QueryUnsigned64Attribute( "u64", &u64 ) );
+		XMLTest( "Negative unsigned64 attribute: default returned",
+		         static_cast<uint64_t>(7), t->Unsigned64Attribute( "u64", 7 ) );
+
+		XMLTest( "Negative unsigned text: cannot convert", XML_CAN_NOT_CONVERT_TEXT,
+		         t->FirstChildElement( "neg" )->QueryUnsignedText( &u ) );
+	}
+	{
+		// The full unsigned range, the '+' sign and hex values still convert.
+		XMLDocument doc;
+		doc.Parse( "<t max='4294967295' max64='18446744073709551615' plus='+7' hex='0x2020'/>" );
+		XMLTest( "Unsigned: no parse error", false, doc.Error() );
+
+		const XMLElement* t = doc.FirstChildElement();
+		XMLTest( "Unsigned attribute: maximum value", static_cast<unsigned>(4294967295u),
+		         t->UnsignedAttribute( "max" ) );
+		XMLTest( "Unsigned64 attribute: maximum value",
+		         static_cast<uint64_t>(18446744073709551615ull),
+		         t->Unsigned64Attribute( "max64" ) );
+		XMLTest( "Unsigned attribute: leading '+'", static_cast<unsigned>(7),
+		         t->UnsignedAttribute( "plus" ) );
+		XMLTest( "Unsigned attribute: hex value", static_cast<unsigned>(0x2020),
+		         t->UnsignedAttribute( "hex" ) );
+	}
+
 	// ---------- XMLPrinter Apos Escaping ------
 	{
 		const char* testText = "text containing a ' character";

@@ -613,8 +613,21 @@ bool XMLUtil::ToInt(const char* str, int* value)
     return false;
 }
 
+// "%u" and "%llu" convert as if by strtoul/strtoull, which negate a signed value
+// modulo the type instead of failing, so sscanf reports "-1" as a successful
+// conversion to the type's maximum. An unsigned conversion has to reject the
+// sign itself.
+static bool IsPrefixNegative( const char* p )
+{
+    p = XMLUtil::SkipWhiteSpace( p, 0 );
+    return p && *p == '-';
+}
+
 bool XMLUtil::ToUnsigned(const char* str, unsigned* value)
 {
+    if (IsPrefixNegative(str)) {
+        return false;
+    }
     if (TIXML_SSCANF(str, IsPrefixHex(str) ? "%x" : "%u", value) == 1) {
         return true;
     }
@@ -686,6 +699,9 @@ bool XMLUtil::ToInt64(const char* str, int64_t* value)
 
 
 bool XMLUtil::ToUnsigned64(const char* str, uint64_t* value) {
+    if (IsPrefixNegative(str)) {
+        return false;
+    }
     unsigned long long v = 0;	// horrible syntax trick to make the compiler happy about %llu
     if(TIXML_SSCANF(str, IsPrefixHex(str) ? "%llx" : "%llu", &v) == 1) {
         *value = static_cast<uint64_t>(v);
