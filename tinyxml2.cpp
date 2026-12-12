@@ -2872,7 +2872,16 @@ void XMLPrinter::PushText( const char* text, bool cdata )
     SealElementIfJustOpened();
     if ( cdata ) {
         Write( "<![CDATA[" );
-        Write( text );
+        // "]]>" cannot occur inside a CDATA section and has no escaped form,
+        // so write through the "]]", close the section, and reopen it to let
+        // the '>' start the next one. The character data is unchanged.
+        const char* p = text;
+        for ( const char* q = strstr( p, "]]>" ); q; q = strstr( p, "]]>" ) ) {
+            Write( p, static_cast<size_t>( q - p ) + 2 );
+            Write( "]]><![CDATA[" );
+            p = q + 2;
+        }
+        Write( p );
         Write( "]]>" );
     }
     else {

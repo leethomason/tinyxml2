@@ -1140,6 +1140,33 @@ int main( int argc, const char ** argv )
 								 false );
 	}
 
+	// ----------- CDATA -------------
+	{
+		// A CDATA section cannot hold "]]>", so an unsplit section lets a text
+		// value terminate it early and turn the rest of the value into markup.
+		XMLDocument doc;
+		doc.Parse( "<msg><![CDATA[placeholder]]></msg>" );
+		XMLTest( "CDATA breakout: template parsed", false, doc.Error() );
+
+		// SetText() reuses the existing text child, keeping its CDATA flag.
+		doc.FirstChildElement( "msg" )->SetText( "]]><inject/><![CDATA[" );
+
+		XMLPrinter printer;
+		doc.Print( &printer );
+		XMLTest( "CDATA breakout: section split on print",
+								 "<msg><![CDATA[]]]]><![CDATA[><inject/><![CDATA[]]></msg>\n",
+								 printer.CStr(),
+								 false );
+
+		XMLDocument reread;
+		reread.Parse( printer.CStr() );
+		XMLTest( "CDATA breakout: reload has no error", false, reread.Error() );
+		const XMLElement* rereadMsg = reread.FirstChildElement( "msg" );
+		XMLTest( "CDATA breakout: reload keeps one element", true, rereadMsg != 0 );
+		XMLTest( "CDATA breakout: no element injected", true,
+								 rereadMsg != 0 && rereadMsg->FirstChildElement() == 0 );
+	}
+
 	// InsertAfterChild causes crash.
 	{
 		// InsertBeforeChild and InsertAfterChild causes crash.
