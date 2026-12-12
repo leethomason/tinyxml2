@@ -2313,6 +2313,20 @@ int main( int argc, const char ** argv )
 		doc.DeleteNode( newElement );
 	}
 	{
+		XMLDocument doc;
+		doc.Parse( "<root/>" );
+		FILE* fp = fopen( "resources/dream.xml", "r" );
+		XMLTest( "SaveFile: open read-only stream", true, fp != 0 );
+		if ( fp ) {
+			XMLTest( "SaveFile: report write failure", true, doc.SaveFile( fp ) != XML_SUCCESS );
+			XMLTest( "SaveFile: report document error", true, doc.Error() );
+			XMLTest( "SaveFile: leave borrowed stream open", 0, fclose( fp ) );
+		}
+		XMLTest( "SaveFile: retry on writable path", true,
+		         doc.SaveFile( "./resources/out/compact.xml", true ) == XML_SUCCESS );
+	}
+
+	{
 		// Issue 302. Clear errors from LoadFile/SaveFile
 		XMLDocument doc;
 		XMLTest( "Issue 302. Should be no error initially", "XML_SUCCESS", doc.ErrorName() );

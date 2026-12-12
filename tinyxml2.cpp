@@ -2182,7 +2182,8 @@ const char* XMLDocument::_errorNames[XML_ERROR_COUNT] = {
     "XML_ERROR_PARSING",
     "XML_CAN_NOT_CONVERT_TEXT",
     "XML_NO_TEXT_NODE",
-	"XML_ELEMENT_DEPTH_EXCEEDED"
+	"XML_ELEMENT_DEPTH_EXCEEDED",
+    "XML_ERROR_FILE_WRITE_ERROR"
 };
 
 
@@ -2436,7 +2437,9 @@ XMLError XMLDocument::SaveFile( const char* filename, bool compact )
         return _errorID;
     }
     SaveFile(fp, compact);
-    fclose( fp );
+    if ( fclose( fp ) != 0 && !Error() ) {
+        SetError( XML_ERROR_FILE_WRITE_ERROR, 0, "filename=%s", filename );
+    }
     return _errorID;
 }
 
@@ -2448,6 +2451,9 @@ XMLError XMLDocument::SaveFile( FILE* fp, bool compact )
     ClearError();
     XMLPrinter stream( fp, compact );
     Print( &stream );
+    if ( fp && ferror( fp ) ) {
+        SetError( XML_ERROR_FILE_WRITE_ERROR, 0, 0 );
+    }
     return _errorID;
 }
 
