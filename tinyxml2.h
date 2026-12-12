@@ -532,6 +532,7 @@ enum XMLError {
     XML_CAN_NOT_CONVERT_TEXT,
     XML_NO_TEXT_NODE,
 	XML_ELEMENT_DEPTH_EXCEEDED,
+    XML_ERROR_FILE_WRITE_ERROR,
 
 	XML_ERROR_COUNT
 };
@@ -1778,6 +1779,7 @@ public:
     /**
     	Save the XML file to disk. You are responsible
     	for providing and closing the FILE*.
+        Check the result of closing the stream for buffered write errors.
 
     	Returns XML_SUCCESS (0) on success, or
     	an errorID.
