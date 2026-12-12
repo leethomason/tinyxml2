@@ -2313,6 +2313,20 @@ XMLUnknown* XMLDocument::NewUnknown( const char* str )
     return unk;
 }
 
+namespace {
+class FileCloser
+{
+public:
+    explicit FileCloser( FILE* fp ) : _fp( fp ) {}
+    ~FileCloser() { fclose( _fp ); }
+
+private:
+    FileCloser( const FileCloser& );
+    FileCloser& operator=( const FileCloser& );
+    FILE* _fp;
+};
+}
+
 static FILE* callfopen( const char* filepath, const char* mode )
 {
     TIXMLASSERT( filepath );
@@ -2363,9 +2377,8 @@ XMLError XMLDocument::LoadFile( const char* filename )
         SetError( XML_ERROR_FILE_NOT_FOUND, 0, "filename=%s", filename );
         return _errorID;
     }
-    LoadFile( fp );
-    fclose( fp );
-    return _errorID;
+    FileCloser closer( fp );
+    return LoadFile( fp );
 }
 
 XMLError XMLDocument::LoadFile( FILE* fp )
@@ -2435,9 +2448,8 @@ XMLError XMLDocument::SaveFile( const char* filename, bool compact )
         SetError( XML_ERROR_FILE_COULD_NOT_BE_OPENED, 0, "filename=%s", filename );
         return _errorID;
     }
-    SaveFile(fp, compact);
-    fclose( fp );
-    return _errorID;
+    FileCloser closer( fp );
+    return SaveFile( fp, compact );
 }
 
 

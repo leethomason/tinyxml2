@@ -529,6 +529,25 @@ int main( int argc, const char ** argv )
 		XMLTest( "Save compact.xml", false, doc->Error() );
 		delete doc;
 	}
+#if defined(_WIN32) && (defined(__EXCEPTIONS) || defined(_CPPUNWIND))
+	{
+		struct InterruptedDocument : XMLDocument {
+			struct Cancelled {};
+			bool Accept( XMLVisitor* ) const override { throw Cancelled(); }
+		} doc;
+		const char* path = "./resources/out/interrupted.xml";
+		bool cancelled = false;
+		try {
+			doc.SaveFile( path );
+		}
+		catch ( const InterruptedDocument::Cancelled& ) {
+			cancelled = true;
+		}
+		XMLTest( "SaveFile propagates cancellation", true, cancelled );
+		// Windows cannot remove a file while the CRT stream is still open.
+		XMLTest( "SaveFile closes the file on cancellation", 0, remove( path ) );
+	}
+#endif
 	{
 		// Test: Dream
 		// XML1 : 1,187,569 bytes	in 31,209 allocations
