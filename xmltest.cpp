@@ -2730,6 +2730,15 @@ int main( int argc, const char ** argv )
 		         v != nullptr && v[0] == '&' );
 	}
 	{
+		// A '1' followed by zeros, in a digit position past MAX_CODE_POINT,
+		// is out of range too. It must not resolve to U+10FFFF.
+		XMLDocument doc;
+		doc.Parse( "<t h='&#x1000000;' d='&#10000000;'/>" );
+		XMLTest( "Numeric ref 1 followed by zeros: no parse error", false, doc.Error() );
+		XMLTest( "Numeric ref 0x1000000: not resolved (left as literal)", "&#x1000000;", doc.FirstChildElement()->Attribute( "h" ) );
+		XMLTest( "Numeric ref 10000000: not resolved (left as literal)", "&#10000000;", doc.FirstChildElement()->Attribute( "d" ) );
+	}
+	{
 		// A hex entity with enough digits to overflow uint32_t must
 		// be rejected by the in-loop guard before the accumulator wraps.
 		// Before the fix, ucs could wrap around and pass the post-loop range
