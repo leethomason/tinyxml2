@@ -530,8 +530,10 @@ const char* XMLUtil::GetCharacterRef(const char* p, char* value, int* length)
             }
             ucs += digitScaled;
             mult *= radix;
+            // Clamp one past MAX_CODE_POINT, so any non-zero digit from here on
+            // is rejected above. Leading zeros still work.
             if (mult > MAX_CODE_POINT) {
-                mult = MAX_CODE_POINT;
+                mult = MAX_CODE_POINT + 1;
             }
             --q;
         }
