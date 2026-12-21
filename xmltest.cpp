@@ -2753,6 +2753,58 @@ int main( int argc, const char ** argv )
 		         v != nullptr && v[0] == '&' );
 	}
 
+	// ---------- Large attribute sets ----------
+	{
+		const int attrCount = 2000;
+		const size_t bufferSize = static_cast<size_t>( attrCount ) * 24 + 64;
+		char* xml = new char[bufferSize];
+		size_t pos = static_cast<size_t>( sprintf( xml, "<root" ) );
+		for ( int i = 0; i < attrCount; ++i ) {
+			pos += static_cast<size_t>( sprintf( xml + pos, " a%d='%d'", i, i ) );
+		}
+		strcpy( xml + pos, "/>" );
+
+		{
+			XMLDocument doc;
+			doc.Parse( xml );
+			XMLTest( "Large attribute set: no error", false, doc.Error() );
+			const XMLElement* root = doc.FirstChildElement( "root" );
+			XMLTest( "Large attribute set: element found", true, root != 0 );
+
+			const XMLAttribute* attr = root ? root->FirstAttribute() : 0;
+			int count = 0;
+			bool orderOk = true;
+			while ( attr && count < attrCount ) {
+				char expectedName[32];
+				sprintf( expectedName, "a%d", count );
+				if ( strcmp( attr->Name(), expectedName ) != 0 ) {
+					orderOk = false;
+				}
+				attr = attr->Next();
+				++count;
+			}
+			XMLTest( "Large attribute set: attribute count", attrCount, count );
+			XMLTest( "Large attribute set: attribute order", true, orderOk && attr == 0 );
+			XMLTest( "Large attribute set: last value", 1999, root ? root->IntAttribute( "a1999" ) : -1 );
+		}
+
+		pos = static_cast<size_t>( sprintf( xml, "<root" ) );
+		for ( int i = 0; i < attrCount; ++i ) {
+			const int nameIndex = i == attrCount - 1 ? 0 : i;
+			pos += static_cast<size_t>( sprintf( xml + pos, " a%d='%d'", nameIndex, i ) );
+		}
+		strcpy( xml + pos, "/>" );
+
+		{
+			XMLDocument doc;
+			doc.Parse( xml );
+			XMLTest( "Large attribute set duplicate: error", true, doc.Error() );
+			XMLTest( "Large attribute set duplicate: error id", XML_ERROR_PARSING_ATTRIBUTE, doc.ErrorID() );
+		}
+
+		delete [] xml;
+	}
+
 	// ---------- XMLPrinter Apos Escaping ------
 	{
 		const char* testText = "text containing a ' character";
