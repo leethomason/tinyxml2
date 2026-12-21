@@ -775,17 +775,106 @@ char* XMLDocument::Identify( char* p, XMLNode** node, bool first )
 }
 
 
-bool XMLDocument::Accept( XMLVisitor* visitor ) const
+namespace {
+
+struct AcceptFrame
 {
+    const XMLNode* node;
+    const XMLNode* nextChild;
+};
+
+class AcceptFrameStack
+{
+public:
+    AcceptFrameStack() : _frames( 0 ), _count( 0 ), _capacity( 0 ) {}
+    ~AcceptFrameStack() { delete [] _frames; }
+
+    void Push( const XMLNode* node, const XMLNode* nextChild )
+    {
+        if ( _count == _capacity ) {
+            const int newCapacity = _capacity == 0 ? 32 : _capacity * 2;
+            AcceptFrame* frames = new AcceptFrame[newCapacity];
+            for ( int i = 0; i < _count; ++i ) {
+                frames[i] = _frames[i];
+            }
+            delete [] _frames;
+            _frames = frames;
+            _capacity = newCapacity;
+        }
+        _frames[_count].node = node;
+        _frames[_count].nextChild = nextChild;
+        ++_count;
+    }
+
+    AcceptFrame& Top() { return _frames[_count - 1]; }
+    void Pop() { --_count; }
+    bool Empty() const { return _count == 0; }
+
+private:
+    AcceptFrameStack( const AcceptFrameStack& );
+    AcceptFrameStack& operator=( const AcceptFrameStack& );
+
+    AcceptFrame* _frames;
+    int _count;
+    int _capacity;
+};
+
+bool AcceptContainer( const XMLNode* root, XMLVisitor* visitor )
+{
+    TIXMLASSERT( root );
     TIXMLASSERT( visitor );
-    if ( visitor->VisitEnter( *this ) ) {
-        for ( const XMLNode* node=FirstChild(); node; node=node->NextSibling() ) {
-            if ( !node->Accept( visitor ) ) {
-                break;
+
+    const XMLElement* rootElement = root->ToElement();
+    const XMLDocument* rootDocument = rootElement == 0 ? root->ToDocument() : 0;
+    TIXMLASSERT( rootElement != 0 || rootDocument != 0 );
+    const bool entered = rootElement != 0
+        ? visitor->VisitEnter( *rootElement, rootElement->FirstAttribute() )
+        : visitor->VisitEnter( *rootDocument );
+
+    AcceptFrameStack stack;
+    stack.Push( root, entered ? root->FirstChild() : 0 );
+    while ( !stack.Empty() ) {
+        AcceptFrame& frame = stack.Top();
+        if ( frame.nextChild != 0 ) {
+            const XMLNode* child = frame.nextChild;
+            frame.nextChild = child->NextSibling();
+
+            const XMLElement* element = child->ToElement();
+            const XMLDocument* document = element == 0 ? child->ToDocument() : 0;
+            if ( element != 0 || document != 0 ) {
+                const bool childEntered = element != 0
+                    ? visitor->VisitEnter( *element, element->FirstAttribute() )
+                    : visitor->VisitEnter( *document );
+                stack.Push( child, childEntered ? child->FirstChild() : 0 );
+            }
+            else if ( !child->Accept( visitor ) ) {
+                stack.Top().nextChild = 0;
+            }
+        }
+        else {
+            const XMLElement* element = frame.node->ToElement();
+            const XMLDocument* document = element == 0 ? frame.node->ToDocument() : 0;
+            const bool visited = element != 0
+                ? visitor->VisitExit( *element )
+                : visitor->VisitExit( *document );
+            stack.Pop();
+            if ( !visited && !stack.Empty() ) {
+                stack.Top().nextChild = 0;
+            }
+            if ( stack.Empty() ) {
+                return visited;
             }
         }
     }
-    return visitor->VisitExit( *this );
+    return true;
+}
+
+}
+
+
+bool XMLDocument::Accept( XMLVisitor* visitor ) const
+{
+    return AcceptContainer( this, visitor );
 }
 
 
@@ -806,15 +895,46 @@ XMLNode::XMLNode( XMLDocument* doc ) :
 
 XMLNode::~XMLNode()
 {
-    // Fast path: this node is dying, so maintaining _firstChild/_lastChild and
-    // sibling _prev/_next links is unnecessary. Only _parent must be zeroed to
-    // satisfy the MarkInUse assertion inside DeleteNode.
-    XMLNode *currentChild = _firstChild;
-    while (currentChild != NULL) {
-        XMLNode *next = currentChild->_next;
-        currentChild->_parent = 0;
-        DeleteNode(currentChild);
-        currentChild = next;
+    // Delete descendants bottom-up without recursion. Unlink each node from its
+    // parent before deleting it so no parent keeps a pointer to freed memory.
+    XMLNode* node = _firstChild;
+    while ( node != NULL ) {
+        if ( node->_firstChild != NULL ) {
+            node = node->_firstChild;
+            continue;
+        }
+
+        XMLNode* next = node->_next;
+        XMLNode* parent = node->_parent;
+        if ( parent != NULL ) {
+            if ( parent->_firstChild == node ) {
+                parent->_firstChild = next;
+            }
+            if ( parent->_lastChild == node ) {
+                parent->_lastChild = node->_prev;
+            }
+            if ( node->_prev != NULL ) {
+                node->_prev->_next = next;
+            }
+            if ( next != NULL ) {
+                next->_prev = node->_prev;
+            }
+        }
+        node->_prev = 0;
+        node->_next = 0;
+        node->_parent = 0;
+        TIXMLASSERT( node->_firstChild == 0 );
+        DeleteNode( node );
+
+        if ( next != NULL ) {
+            node = next;
+        }
+        else if ( parent != NULL && parent != this ) {
+            node = parent;
+        }
+        else {
+            node = 0;
+        }
     }
 
     if ( _parent ) {
@@ -873,10 +993,33 @@ XMLNode* XMLNode::DeepClone(XMLDocument* target) const
 	XMLNode* clone = this->ShallowClone(target);
 	if (!clone) return 0;
 
-	for (const XMLNode* child = this->FirstChild(); child; child = child->NextSibling()) {
-		XMLNode* childClone = child->DeepClone(target);
-		TIXMLASSERT(childClone);
-		clone->InsertEndChild(childClone);
+	const XMLNode* source = this;
+	XMLNode* current = clone;
+	while (true) {
+		if (source->_firstChild != 0) {
+			const XMLNode* child = source->_firstChild;
+			XMLNode* childClone = child->ShallowClone(target);
+			TIXMLASSERT(childClone);
+			current->InsertEndChild(childClone);
+			source = child;
+			current = childClone;
+			continue;
+		}
+
+		while (source != this && source->_next == 0) {
+			source = source->_parent;
+			current = current->_parent;
+		}
+		if (source == this) {
+			break;
+		}
+
+		const XMLNode* sibling = source->_next;
+		XMLNode* siblingClone = sibling->ShallowClone(target);
+		TIXMLASSERT(siblingClone);
+		current->_parent->InsertEndChild(siblingClone);
+		source = sibling;
+		current = siblingClone;
 	}
 	return clone;
 }
@@ -2148,15 +2291,7 @@ bool XMLElement::ShallowEqual( const XMLNode* compare ) const
 
 bool XMLElement::Accept( XMLVisitor* visitor ) const
 {
-    TIXMLASSERT( visitor );
-    if ( visitor->VisitEnter( *this, _rootAttribute ) ) {
-        for ( const XMLNode* node=FirstChild(); node; node=node->NextSibling() ) {
-            if ( !node->Accept( visitor ) ) {
-                break;
-            }
-        }
-    }
-    return visitor->VisitExit( *this );
+    return AcceptContainer( this, visitor );
 }
 
 
