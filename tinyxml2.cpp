@@ -1962,9 +1962,78 @@ void XMLElement::DeleteAttribute( const char* name )
 }
 
 
+namespace {
+
+unsigned int HashAttributeName( const char* name )
+{
+    unsigned int hash = 2166136261u;
+    while ( *name ) {
+        hash ^= static_cast<unsigned char>( *name++ );
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+class AttributeNameSet
+{
+public:
+    AttributeNameSet() : _slots( 0 ), _capacity( 0 ), _size( 0 ) {}
+    ~AttributeNameSet() { delete [] _slots; }
+
+    bool Add( const char* name )
+    {
+        if ( _capacity == 0 || ( _size + 1 ) * 4 > _capacity * 3 ) {
+            Rehash( _capacity == 0 ? 32 : _capacity * 2 );
+        }
+        unsigned int index = HashAttributeName( name ) & ( _capacity - 1 );
+        while ( _slots[index] != 0 ) {
+            if ( XMLUtil::StringEqual( _slots[index], name ) ) {
+                return false;
+            }
+            index = ( index + 1 ) & ( _capacity - 1 );
+        }
+        _slots[index] = name;
+        ++_size;
+        return true;
+    }
+
+private:
+    void Rehash( unsigned int capacity )
+    {
+        const char** slots = new const char*[capacity];
+        memset( slots, 0, capacity * sizeof( const char* ) );
+        for ( unsigned int i = 0; i < _capacity; ++i ) {
+            if ( _slots[i] == 0 ) {
+                continue;
+            }
+            unsigned int index = HashAttributeName( _slots[i] ) & ( capacity - 1 );
+            while ( slots[index] != 0 ) {
+                index = ( index + 1 ) & ( capacity - 1 );
+            }
+            slots[index] = _slots[i];
+        }
+        delete [] _slots;
+        _slots = slots;
+        _capacity = capacity;
+    }
+
+    AttributeNameSet( const AttributeNameSet& );
+    AttributeNameSet& operator=( const AttributeNameSet& );
+
+    const char** _slots;
+    unsigned int _capacity;
+    unsigned int _size;
+};
+
+}
+
+
 char* XMLElement::ParseAttributes( char* p, int* curLineNumPtr )
 {
+    const int HASH_ATTRIBUTE_THRESHOLD = 8;
     XMLAttribute* prevAttribute = 0;
+    AttributeNameSet attributeNames;
+    int attributeCount = 0;
 
     // Read the attributes.
     while( p ) {
@@ -1983,16 +2052,25 @@ char* XMLElement::ParseAttributes( char* p, int* curLineNumPtr )
             const int attrLineNum = attrib->_parseLineNum;
 
             p = attrib->ParseDeep( p, _document->ProcessEntities(), curLineNumPtr );
-            if ( !p || Attribute( attrib->Name() ) ) {
+            bool duplicate = false;
+            if ( p ) {
+                if ( attributeCount < HASH_ATTRIBUTE_THRESHOLD ) {
+                    duplicate = Attribute( attrib->Name() ) != 0;
+                }
+                else {
+                    if ( attributeCount == HASH_ATTRIBUTE_THRESHOLD ) {
+                        for ( XMLAttribute* existing = _rootAttribute; existing != 0; existing = existing->_next ) {
+                            attributeNames.Add( existing->Name() );
+                        }
+                    }
+                    duplicate = !attributeNames.Add( attrib->Name() );
+                }
+            }
+            if ( !p || duplicate ) {
                 DeleteAttribute( attrib );
                 _document->SetError( XML_ERROR_PARSING_ATTRIBUTE, attrLineNum, "XMLElement name=%s", Name() );
                 return 0;
             }
-            // There is a minor bug here: if the attribute in the source xml
-            // document is duplicated, it will not be detected and the
-            // attribute will be doubly added. However, tracking the 'prevAttribute'
-            // avoids re-scanning the attribute list. Preferring performance for
-            // now, may reconsider in the future.
             if ( prevAttribute ) {
                 TIXMLASSERT( prevAttribute->_next == 0 );
                 prevAttribute->_next = attrib;
@@ -2002,6 +2080,7 @@ char* XMLElement::ParseAttributes( char* p, int* curLineNumPtr )
                 _rootAttribute = attrib;
             }
             prevAttribute = attrib;
+            ++attributeCount;
         }
         // end of the tag
         else if ( *p == '>' ) {
