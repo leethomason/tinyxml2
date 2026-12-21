@@ -2753,6 +2753,32 @@ int main( int argc, const char ** argv )
 		         v != nullptr && v[0] == '&' );
 	}
 
+	// ---------- Deep tree destruction ----------
+	{
+		const int depth = 25000;
+		XMLDocument* doc = new XMLDocument();
+		XMLElement* parent = doc->NewElement( "root" );
+		doc->InsertEndChild( parent );
+		for ( int i = 0; i < depth; ++i ) {
+			XMLElement* child = doc->NewElement( "node" );
+			parent->InsertEndChild( child );
+			parent = child;
+		}
+		XMLPrinter printer;
+		doc->Print( &printer );
+		XMLTest( "Deep tree printing: no stack overflow", true, printer.CStr() != 0 );
+
+		XMLDocument cloneDoc;
+		XMLNode* clone = doc->FirstChildElement( "root" )->DeepClone( &cloneDoc );
+		XMLTest( "Deep tree cloning: no stack overflow", true, clone != 0 );
+		if ( clone != 0 ) {
+			cloneDoc.InsertEndChild( clone );
+		}
+
+		delete doc;
+		XMLTest( "Deep tree destruction: no stack overflow", true, true );
+	}
+
 	// ---------- XMLPrinter Apos Escaping ------
 	{
 		const char* testText = "text containing a ' character";
