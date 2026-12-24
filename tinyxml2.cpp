@@ -531,7 +531,14 @@ const char* XMLUtil::GetCharacterRef(const char* p, char* value, int* length)
             ucs += digitScaled;
             mult *= radix;
             if (mult > MAX_CODE_POINT) {
-                mult = MAX_CODE_POINT;
+                // Saturate above the maximum, not at it: capping at
+                // MAX_CODE_POINT would let a nonzero digit in a higher
+                // place (e.g. &#10000000;) scale to exactly
+                // MAX_CODE_POINT and be accepted as U+10FFFF. With
+                // MAX_CODE_POINT + 1, any further nonzero digit is
+                // rejected by the digitScaled check above, while
+                // leading zeros (digitScaled == 0) remain valid.
+                mult = MAX_CODE_POINT + 1;
             }
             --q;
         }

@@ -2753,6 +2753,25 @@ int main( int argc, const char ** argv )
 		         v != nullptr && v[0] == '&' );
 	}
 
+	{
+		// Trailing-zero refs far above the maximum: the place multiplier
+		// saturates while scanning the zeros, so a cap of exactly
+		// MAX_CODE_POINT would scale the leading '1' to U+10FFFF and
+		// accept e.g. &#10000000; (10,000,000) as a valid character.
+		// These must be left as literals, like &#x110000; above.
+		XMLDocument doc;
+		doc.Parse( "<t a='&#10000000;' b='&#x1000000;' c='&#00000000065;'/>");
+		XMLTest( "Numeric ref trailing zeros: no parse error", false, doc.Error() );
+		const char* a = doc.FirstChildElement()->Attribute( "a" );
+		const char* b = doc.FirstChildElement()->Attribute( "b" );
+		const char* c = doc.FirstChildElement()->Attribute( "c" );
+		XMLTest( "Numeric ref &#10000000;: not resolved (left as literal)", true,
+		         a != nullptr && a[0] == '&' );
+		XMLTest( "Numeric ref &#x1000000;: not resolved (left as literal)", true,
+		         b != nullptr && b[0] == '&' );
+		XMLTest( "Numeric ref with leading zeros still resolves", c, "A" );
+	}
+
 	// ---------- XMLPrinter Apos Escaping ------
 	{
 		const char* testText = "text containing a ' character";
