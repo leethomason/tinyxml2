@@ -186,9 +186,10 @@ and will be written back to the XML stream/file as an ampersand.
 
 Additionally, any character can be specified by its Unicode code point:
 The syntax `&#xA0;` or `&#160;` both refer to the non-breaking space character.
-This is called a 'numeric character reference'. Any numeric character reference
-that isn't one of the special entities above, will be read, but written as a
-regular code point. The output is correct, but the entity syntax isn't preserved.
+This is called a 'numeric character reference'. TinyXML-2 normally writes
+the character itself, except for the special entities above. In attribute
+values, the printer also writes tabs, line feeds, and carriage returns as
+`&#x9;`, `&#xA;`, and `&#xD;` so that XML readers preserve them.
 
 ### Printing
 

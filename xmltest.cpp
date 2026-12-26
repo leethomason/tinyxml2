@@ -1204,6 +1204,20 @@ int main( int argc, const char ** argv )
 	}
 
 	{
+		// Attribute whitespace needs character references to survive XML normalization.
+		const char* xml = "<node value=\"x&#x9;y&#xD;&#xA;z\">one\ntwo</node>";
+		XMLDocument doc;
+		XMLTest( "Parse attribute whitespace", XML_SUCCESS, doc.Parse( xml ) );
+		XMLPrinter printer( 0, true );
+		doc.Print( &printer );
+		XMLTest( "Preserve attribute whitespace", xml, printer.CStr() );
+
+		XMLDocument copy;
+		XMLTest( "Reparse attribute whitespace", XML_SUCCESS, copy.Parse( printer.CStr() ) );
+		XMLTest( "Read attribute whitespace", "x\ty\r\nz", copy.RootElement()->Attribute( "value" ) );
+	}
+
+	{
 		// Suppress entities.
 		const char* passages =
 			"<?xml version=\"1.0\" standalone=\"no\" ?>"
