@@ -132,13 +132,17 @@ struct Entity {
     char value;
 };
 
-static const int NUM_ENTITIES = 5;
+static const int NUM_ENTITIES = 8;
 static const Entity entities[NUM_ENTITIES] = {
     { "quot", 4,	DOUBLE_QUOTE },
     { "amp", 3,		'&'  },
     { "apos", 4,	SINGLE_QUOTE },
     { "lt",	2, 		'<'	 },
-    { "gt",	2,		'>'	 }
+    { "gt",	2,		'>'	 },
+    // Literal whitespace in attributes would be normalized to spaces by XML readers.
+    { "#x9", 3,     '\t' },
+    { "#xA", 3,     LF   },
+    { "#xD", 3,     CR   }
 };
 
 
