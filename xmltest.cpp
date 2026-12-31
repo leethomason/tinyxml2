@@ -8,7 +8,9 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
 #include <ctime>
+#include <string>
 
 #if defined( _MSC_VER ) || defined (WIN32)
 	#include <crtdbg.h>
@@ -2751,6 +2753,66 @@ int main( int argc, const char ** argv )
 		// the literal '&', so the attribute must start with '&', not a char.
 		XMLTest( "Overflow hex entity: not resolved to a character", true,
 		         v != nullptr && v[0] == '&' );
+	}
+
+	// ---------- Entity handling regressions ----------
+	{
+		// U+0000 must not be decoded: it would embed a NUL byte and
+		// truncate the value. The reference is left as literal text.
+		XMLDocument doc;
+		doc.Parse( "<a>&#0;tail</a>" );
+		XMLTest( "Numeric ref U+0000 left as literal", "&#0;tail",
+		         doc.FirstChildElement()->GetText() );
+	}
+	{
+		// Empty references have no digits and are not U+0000.
+		XMLDocument doc;
+		doc.Parse( "<a>&#; and &#x;</a>" );
+		XMLTest( "Empty numeric refs left as literal", "&#; and &#x;",
+		         doc.FirstChildElement()->GetText() );
+	}
+	{
+		// Surrogates have no valid UTF-8 encoding.
+		XMLDocument doc;
+		doc.Parse( "<a>&#xD800;tail</a>" );
+		XMLTest( "Surrogate ref left as literal", "&#xD800;tail",
+		         doc.FirstChildElement()->GetText() );
+	}
+	{
+		// An unknown entity after a decoded entity: the '&' must be
+		// preserved, not replaced by a stale byte from the buffer.
+		XMLDocument doc;
+		doc.Parse( "<a>&lt;&unknown;tail</a>" );
+		XMLTest( "Unknown entity after decoded entity", "<&unknown;tail",
+		         doc.FirstChildElement()->GetText() );
+	}
+	{
+		// Duplicate detection still works with many attributes
+		// (exercises the hashed path in ParseAttributes).
+		std::string xml = "<a";
+		char buf[64];
+		for ( int i = 0; i < 200; ++i ) {
+			snprintf( buf, sizeof(buf), " a%d='v'", i );
+			xml += buf;
+		}
+		xml += " a42='dup'/>";
+		XMLDocument doc;
+		doc.Parse( xml.c_str() );
+		XMLTest( "Duplicate among many attributes detected", true, doc.Error() );
+	}
+	{
+		std::string xml = "<a";
+		char buf[64];
+		for ( int i = 0; i < 200; ++i ) {
+			snprintf( buf, sizeof(buf), " a%d='v%d'", i, i );
+			xml += buf;
+		}
+		xml += "/>";
+		XMLDocument doc;
+		doc.Parse( xml.c_str() );
+		XMLTest( "Many unique attributes parse", false, doc.Error() );
+		XMLTest( "Many unique attributes: last value", "v199",
+		         doc.FirstChildElement()->Attribute( "a199" ) );
 	}
 
 	// ---------- XMLPrinter Apos Escaping ------

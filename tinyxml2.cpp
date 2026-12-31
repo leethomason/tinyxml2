@@ -346,7 +346,11 @@ const char* StrPair::GetStr()
                             }
                         }
                         if ( !entityFound ) {
-                            // fixme: treat as error?
+                            // Unknown entity: leave it as literal text.
+                            // The '&' must be copied explicitly: q may lag
+                            // behind p after an earlier entity shrank the
+                            // text, so *q does not hold '&' anymore.
+                            *q = *p;
                             ++p;
                             ++q;
                         }
@@ -494,8 +498,10 @@ const char* XMLUtil::GetCharacterRef(const char* p, char* value, int* length)
             return 0;
         }
 
+        const char* digits = q;
         q = strchr(q, SEMICOLON);
-        if (!q) {
+        if (!q || q == digits) {
+            // No semicolon, or no digits at all ("&#;" / "&#x;").
             return 0;
         }
         TIXMLASSERT(*q == SEMICOLON);
@@ -537,6 +543,13 @@ const char* XMLUtil::GetCharacterRef(const char* p, char* value, int* length)
         }
         // Out of range:
         if (ucs > MAX_CODE_POINT) {
+            return 0;
+        }
+        // U+0000 would embed a NUL byte and silently truncate the
+        // C-string value at that point, and surrogates have no valid
+        // UTF-8 encoding. Leave both as literal text, like other
+        // rejected references.
+        if (ucs == 0 || (ucs >= 0xD800 && ucs <= 0xDFFF)) {
             return 0;
         }
         // convert the UCS to UTF-8
@@ -1962,9 +1975,83 @@ void XMLElement::DeleteAttribute( const char* name )
 }
 
 
+namespace {
+
+// Open-addressing set of attribute names, used by ParseAttributes to
+// detect duplicates in (amortized) constant time per attribute instead
+// of rescanning the attribute list, which made parsing an element with
+// many attributes quadratic. The names themselves are owned by the
+// attributes; this only stores pointers to them.
+struct AttributeNameSet {
+    AttributeNameSet() : _names( 0 ), _capacity( 0 ), _count( 0 ) {}
+    ~AttributeNameSet() { delete [] _names; }
+
+    // Returns true if the name was already present.
+    bool ContainsOrInsert( const char* name )
+    {
+        if ( _capacity == 0 || (_count + 1) * 2 >= _capacity ) {
+            Grow();
+        }
+        size_t mask = _capacity - 1;
+        size_t slot = Hash( name ) & mask;
+        while ( _names[slot] ) {
+            if ( strcmp( _names[slot], name ) == 0 ) {
+                return true;
+            }
+            slot = (slot + 1) & mask;
+        }
+        _names[slot] = name;
+        ++_count;
+        return false;
+    }
+
+private:
+    static size_t Hash( const char* name )
+    {
+        // FNV-1a
+        size_t hash = static_cast<size_t>( 1469598103934665603ULL );
+        for ( const unsigned char* p =
+                  reinterpret_cast<const unsigned char*>( name ); *p; ++p ) {
+            hash ^= *p;
+            hash *= static_cast<size_t>( 1099511628211ULL );
+        }
+        return hash;
+    }
+
+    void Grow()
+    {
+        const size_t newCapacity = _capacity ? _capacity * 2 : 64;
+        const char** newNames = new const char*[newCapacity]();
+        const size_t mask = newCapacity - 1;
+        for ( size_t i = 0; i < _capacity; ++i ) {
+            if ( _names[i] ) {
+                size_t slot = Hash( _names[i] ) & mask;
+                while ( newNames[slot] ) {
+                    slot = (slot + 1) & mask;
+                }
+                newNames[slot] = _names[i];
+            }
+        }
+        delete [] _names;
+        _names = newNames;
+        _capacity = newCapacity;
+    }
+
+    const char** _names;
+    size_t _capacity;
+    size_t _count;
+};
+
+} // anonymous namespace
+
 char* XMLElement::ParseAttributes( char* p, int* curLineNumPtr )
 {
     XMLAttribute* prevAttribute = 0;
+    int attributeCount = 0;
+    AttributeNameSet attributeNames;
+    // Below this many attributes a list scan is cheaper than hashing;
+    // above it the scan makes parsing quadratic in the attribute count.
+    static const int HASH_THRESHOLD = 32;
 
     // Read the attributes.
     while( p ) {
@@ -1983,16 +2070,26 @@ char* XMLElement::ParseAttributes( char* p, int* curLineNumPtr )
             const int attrLineNum = attrib->_parseLineNum;
 
             p = attrib->ParseDeep( p, _document->ProcessEntities(), curLineNumPtr );
-            if ( !p || Attribute( attrib->Name() ) ) {
+            bool duplicate = false;
+            if ( p ) {
+                if ( attributeCount < HASH_THRESHOLD ) {
+                    duplicate = Attribute( attrib->Name() ) != 0;
+                }
+                else {
+                    if ( attributeCount == HASH_THRESHOLD ) {
+                        for ( XMLAttribute* a = _rootAttribute; a; a = a->_next ) {
+                            attributeNames.ContainsOrInsert( a->Name() );
+                        }
+                    }
+                    duplicate = attributeNames.ContainsOrInsert( attrib->Name() );
+                }
+            }
+            if ( !p || duplicate ) {
                 DeleteAttribute( attrib );
                 _document->SetError( XML_ERROR_PARSING_ATTRIBUTE, attrLineNum, "XMLElement name=%s", Name() );
                 return 0;
             }
-            // There is a minor bug here: if the attribute in the source xml
-            // document is duplicated, it will not be detected and the
-            // attribute will be doubly added. However, tracking the 'prevAttribute'
-            // avoids re-scanning the attribute list. Preferring performance for
-            // now, may reconsider in the future.
+            ++attributeCount;
             if ( prevAttribute ) {
                 TIXMLASSERT( prevAttribute->_next == 0 );
                 prevAttribute->_next = attrib;
