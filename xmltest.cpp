@@ -1096,6 +1096,21 @@ int main( int argc, const char ** argv )
 			const char* comment_value = comment->Value();
 			XMLTest("PushComment() test", "this is Tinyxml2", comment_value);
 
+			// A comment containing "-->" must not break out into markup.
+			{
+				XMLDocument cdoc;
+				XMLElement* croot = cdoc.NewElement("root");
+				cdoc.InsertEndChild(croot);
+				croot->InsertEndChild(cdoc.NewComment("x--><evil/>"));
+				croot->InsertEndChild(cdoc.NewComment("a--b"));
+				XMLPrinter cprinter;
+				cdoc.Print(&cprinter);
+				XMLDocument reparsed;
+				XMLTest("Comment terminator reparse", XML_SUCCESS, reparsed.Parse(cprinter.CStr()));
+				XMLTest("Comment terminator no evil element", true,
+					reparsed.FirstChildElement("root")->FirstChildElement("evil") == 0);
+			}
+
 			const XMLDeclaration* declaration = cdoc.FirstChild()->ToDeclaration();
 			const char* declaration_value = declaration->Value();
 			XMLTest("PushDeclaration() test", "version = '1.0' encoding = 'utf-8'", declaration_value);

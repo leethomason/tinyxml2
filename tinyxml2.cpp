@@ -2942,7 +2942,26 @@ void XMLPrinter::PushComment( const char* comment )
     PrepareForNewNode( _compactMode );
 
     Write( "<!--" );
-    Write( comment );
+    // XML comments must not contain "--" and must not end with "-":
+    // either would terminate the comment early and turn the rest
+    // into markup on reparse. Break up "--" as "- -" and pad a
+    // trailing "-" with a space.
+    const char* p = comment;
+    const char* start = p;
+    while ( *p ) {
+        if ( p[0] == '-' && p[1] == '-' ) {
+            Write( start, static_cast<size_t>( p - start ) );
+            Write( "- -" );
+            p += 2;
+            start = p;
+        } else {
+            ++p;
+        }
+    }
+    Write( start, static_cast<size_t>( p - start ) );
+    if ( p > comment && p[-1] == '-' ) {
+        Write( " " );
+    }
     Write( "-->" );
 }
 
